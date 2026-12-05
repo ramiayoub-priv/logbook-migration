@@ -141,3 +141,42 @@ export function airMinutes(takeoff: string | null, landing: string | null): numb
   // time is not a figure to print.
   return minutes < 0 ? null : minutes
 }
+
+/**
+ * newestFlownFirst is the flights table's order: latest flown at the top.
+ *
+ * Owner ruling 2026-12-05: a flight entered late must appear where it was
+ * flown, not at the top just because it was typed last. Before that the table
+ * reversed the server's seq (book) order, and an app-entered flight always
+ * gets the next seq however old its date.
+ *
+ * The key is (date, off-block instant, seq), compared lexicographically, so it
+ * is a total order however the rows are mixed:
+ *   - date is the day as written in the book, an ISO string;
+ *   - the off-block instant orders flights within that day. A missing or
+ *     unreadable one compares as -Infinity and so sorts below every timed flight of its day, rather
+ *     than falling back to seq for some pairs and to time for others -- that
+ *     mixture is not transitive and lets the order depend on the input order;
+ *   - seq breaks any remaining tie by book order.
+ *
+ * This is a VIEW order only. The API keeps returning seq order, because that
+ * is what every cumulative figure and the EASA export walk (rule 0.5), and
+ * nothing stored moves. It returns a new array; the input is not touched.
+ */
+export function newestFlownFirst<
+  T extends { seq: number; date: string; off_block_utc: string | null },
+>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1
+    const ta = instantOrFloor(a.off_block_utc)
+    const tb = instantOrFloor(b.off_block_utc)
+    if (ta !== tb) return tb > ta ? 1 : -1
+    return b.seq - a.seq
+  })
+}
+
+/** instantOrFloor is an instant in ms, or -Infinity -- never NaN, which no comparison can order. */
+function instantOrFloor(instant: string | null): number {
+  const t = instant ? Date.parse(instant) : NaN
+  return Number.isNaN(t) ? -Infinity : t
+}

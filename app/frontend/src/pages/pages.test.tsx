@@ -169,26 +169,45 @@ describe('the flights table', () => {
     expect(dates).toEqual(['2026-07-30', '2023-04-15', '2021-06-01'])
   })
 
-  // Ordering on seq rather than on the date string is load-bearing: 21 rows
-  // across the three books are genuinely out of date order, and three of them
-  // are the 28/08/2025 late entries sitting at the end of Book 3. A table
-  // sorted by date would silently move them out of book order.
-  it('reverses book order, not date order', async () => {
+  // Owner ruling 2026-12-05, reversing the 2026-08-01 choice of book order:
+  // "when a flight is entered late it should appear in the correct order in
+  // the table". The order is by when the flight was FLOWN. It is a view order
+  // only: the API still returns seq order, which the cumulative totals and the
+  // EASA export walk, and nothing stored moves.
+  it('shows a late entry where it was flown, not at the top', async () => {
     vi.spyOn(api, 'flights').mockResolvedValue({
       flights: [
-        flight({ seq: 1294, date: '2026-07-30' }),
-        // A late entry: last in the book, but an older date.
-        flight({ seq: 1295, date: '2025-08-28' }),
+        flight({ seq: 1295, date: '2026-07-01', off_block_utc: '2026-07-01T10:00:00Z' }),
+        flight({ seq: 1000000, date: '2026-08-01', off_block_utc: '2026-08-01T10:00:00Z' }),
+        // Entered last; flown between the other two.
+        flight({ seq: 1000001, date: '2026-07-15', off_block_utc: '2026-07-15T10:00:00Z' }),
       ],
-      count: 2,
+      count: 3,
     })
     renderApp()
 
     const rows = await screen.findAllByRole('row')
     const dates = rows.slice(1).map((r) => r.querySelectorAll('td')[0]?.textContent)
-    // The late entry is newest in the book, so it comes first -- even though
-    // its date is older.
-    expect(dates).toEqual(['2025-08-28', '2026-07-30'])
+    expect(dates).toEqual(['2026-08-01', '2026-07-15', '2026-07-01'])
+  })
+
+  // Seen in a real browser at 390px, 2026-12-05: with a footnote BELOW the
+  // table, scrolling the page down to read it slid the table's top -- and its
+  // sticky header -- under the app's sticky top bar. With nothing after the
+  // table the page can only scroll until the box meets the tab bar, which
+  // leaves its header in view.
+  it('puts nothing after the table, so its header cannot scroll under the top bar', async () => {
+    renderApp()
+    const table = await screen.findByRole('table')
+    const card = table.closest('.card')!
+    expect(card.nextElementSibling).toBeNull()
+    // The column notes still exist; they moved above.
+    expect(screen.getByText(/chocks to chocks/i)).toBeInTheDocument()
+  })
+
+  it('says what order it is in', async () => {
+    renderApp()
+    expect(await screen.findByText(/newest flown first/i)).toBeInTheDocument()
   })
 
   // A row whose day/night split was inferred must not look like one somebody
@@ -337,6 +356,18 @@ describe('editing a flight', () => {
     const links = await screen.findAllByRole('link', { name: /^Edit/ })
     expect(links).toHaveLength(1)
     expect(links[0]).toHaveAttribute('href', '/logbook/edit/1000000')
+  })
+
+  // The Edit link was the last of nineteen columns, off screen to the right
+  // on a phone, and the owner forgot it existed (2026-12-05). It now lives in
+  // the first cell, which is pinned to the left edge.
+  it('puts Edit in the first cell of the row, next to the date', async () => {
+    vi.spyOn(api, 'flights').mockResolvedValue({ flights: [flight(APP_FLIGHT)], count: 1 })
+    renderApp()
+
+    const link = await screen.findByRole('link', { name: /^Edit/ })
+    const row = link.closest('tr')!
+    expect(row.querySelectorAll('td')[0]).toContainElement(link)
   })
 
   it('prefills the form with the stored flight, as four digits', async () => {

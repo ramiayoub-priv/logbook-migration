@@ -66,3 +66,38 @@ describe('the shared picker CSS', () => {
     }
   })
 })
+
+// The flights table (owner ask, 2026-12-05). Two properties no jsdom test can
+// see, both of which a phone made obvious:
+//
+//   - the header must stay on screen while the rows scroll. `th` was already
+//     `position: sticky`, and it never stuck: a sticky element sticks to its
+//     nearest SCROLLING ancestor, and `.tablewrap` scrolled only sideways, so
+//     the header scrolled away with the page. The wrap must scroll both ways,
+//     with a height, for the header to have something to stick to.
+//   - the first column (date, and the Edit link) must stay on screen while the
+//     row scrolls sideways. Edit used to be the last of nineteen columns and
+//     nobody found it.
+describe('the flights table CSS', () => {
+  const body = (selector: string) =>
+    rules.filter((r) => r.selectors.includes(selector)).map((r) => r.body).join(';')
+
+  it('scrolls the table in its own box, so the sticky header has something to stick to', () => {
+    const wrap = body('.tablewrap.flights')
+    expect(wrap).toMatch(/overflow:\s*auto/)
+    expect(wrap).toMatch(/max-height:/)
+  })
+
+  it('keeps the header row on top', () => {
+    expect(body('.flights thead th')).toMatch(/position:\s*sticky/)
+    expect(body('.flights thead th')).toMatch(/top:\s*0/)
+  })
+
+  it('pins the first column to the left edge', () => {
+    const first = body('.flights tr > :first-child')
+    expect(first).toMatch(/position:\s*sticky/)
+    expect(first).toMatch(/left:\s*0/)
+    // Opaque, or the columns scrolling under it show through.
+    expect(first).toMatch(/background:/)
+  })
+})

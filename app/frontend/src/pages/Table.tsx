@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { api, type DateRange } from '../api'
 import { useApi } from '../auth'
-import { airMinutes, clock, hhmm, hhmmOrBlank } from '../format'
+import { airMinutes, clock, hhmm, hhmmOrBlank, newestFlownFirst } from '../format'
 import { Link } from '../router'
 import { RangePicker } from './RangePicker'
 
@@ -11,22 +11,20 @@ export function TablePage() {
   const { data, error, loading } = useApi(load, [range.from, range.to])
 
   /**
-   * Newest first, because the flight you are looking for is almost always the
-   * one you just flew.
+   * Newest flown first, because the flight you are looking for is almost
+   * always the one you just flew -- and a flight entered late belongs where it
+   * was flown, not at the top (owner ruling, 2026-12-05).
    *
    * This is a VIEW concern and it lives here rather than in the query. The
-   * server returns the book's own seq order -- oldest first -- and that order
-   * is load-bearing: every cumulative figure and the whole EASA export are
-   * built on it (rule 0.5), and there is exactly one `ORDER BY seq` feeding
-   * the table, the statistics and all three PDFs. Reversing it there would
-   * have reversed the export too.
-   *
-   * It reverses BOOK order, not date order. 21 rows across the three books are
-   * genuinely out of date order -- including the three 28/08/2025 late entries
-   * that sit at the end of Book 3 -- so sorting on the date would quietly move
-   * rows out of the order the paper keeps them in.
+   * server returns the book's own seq order and that order is load-bearing:
+   * every cumulative figure and the whole EASA export are built on it (rule
+   * 0.5), and there is exactly one `ORDER BY seq` feeding the table, the
+   * statistics and all three PDFs. Sorting there would have reordered the
+   * export too. Until 2026-12-05 this simply reversed seq, which put an
+   * app-entered flight at the top however old its date; the order and why it
+   * is a total one are in `newestFlownFirst`.
    */
-  const rows = useMemo(() => (data ? [...data.flights].reverse() : []), [data])
+  const rows = useMemo(() => (data ? newestFlownFirst(data.flights) : []), [data])
 
   return (
     <>
@@ -43,14 +41,26 @@ export function TablePage() {
       {data && (
         <>
           <p className="muted small">
-            {data.count} flight{data.count === 1 ? '' : 's'}, newest first.
+            {data.count} flight{data.count === 1 ? '' : 's'}, newest flown first.
           </p>
+
+          {/* Above the table, never below it: anything after the table lets
+              the page scroll the table's top -- and its sticky header --
+              under the app's sticky top bar (seen at 390px, 2026-12-05). */}
+          <details className="muted small tablenotes">
+            <summary>All times UTC · about these columns</summary>
+            <strong>Total</strong> is chocks to chocks;{' '}
+            <strong>Air</strong> is wheels up to wheels down, worked out from the takeoff and
+            landing times and blank where the flight has none.{' '}
+            <span className="flag">*</span> marks a day/night landing split that was inferred
+            rather than read from the paper page.
+          </details>
 
           {data.count === 0 ? (
             <p className="center">No flights in this range.</p>
           ) : (
             <div className="card" style={{ padding: 0 }}>
-              <div className="tablewrap">
+              <div className="tablewrap flights">
                 <table>
                   <thead>
                     <tr>
@@ -77,13 +87,34 @@ export function TablePage() {
                       <th className="num">Instructor</th>
                       <th className="num">Ldg D/N</th>
                       <th>Remarks</th>
-                      <th></th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((f) => (
                       <tr key={f.seq}>
-                        <td>{f.date}</td>
+                        {/* The first cell is pinned to the left edge (CSS),
+                            so the date and the Edit link stay on screen while
+                            the row scrolls sideways. Edit used to be the last
+                            of nineteen columns, off screen on a phone, and the
+                            owner forgot it existed (2026-12-05).
+
+                            Only flights entered in the app can be corrected.
+                            The 1296 transcribed rows are closed data (rule
+                            0.8), so an Edit link on one would offer something
+                            the server refuses. No link is the honest answer;
+                            the edit page explains it in full for anyone who
+                            reaches it by URL. */}
+                        <td>
+                          {f.date}
+                          {f.source_book === 0 && (
+                            <Link to="edit" seq={f.seq} className="rowedit">
+                              Edit<span className="visually-hidden">
+                                {' '}
+                                the flight of {f.date} in {f.aircraft_reg}
+                              </span>
+                            </Link>
+                          )}
+                        </td>
                         <td>
                           {f.aircraft_reg}
                           <span className="muted"> {f.aircraft_type}</span>
@@ -123,24 +154,6 @@ export function TablePage() {
                           )}
                         </td>
                         <td>{f.remarks}</td>
-                        <td>
-                          {/*
-                            Only flights entered in the app can be corrected.
-                            The 1296 transcribed rows are closed data (rule
-                            0.8) and the importer owns them, so an Edit link on
-                            one would offer something the server refuses. No
-                            link is the honest answer; the edit page explains
-                            it in full for anyone who reaches it by URL.
-                          */}
-                          {f.source_book === 0 && (
-                            <Link to="edit" seq={f.seq} className="rowedit">
-                              Edit<span className="visually-hidden">
-                                {' '}
-                                the flight of {f.date} in {f.aircraft_reg}
-                              </span>
-                            </Link>
-                          )}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -149,13 +162,6 @@ export function TablePage() {
             </div>
           )}
 
-          <p className="muted small">
-            All times UTC. <strong>Total</strong> is chocks to chocks;{' '}
-            <strong>Air</strong> is wheels up to wheels down, worked out from the takeoff and
-            landing times and blank where the flight has none.{' '}
-            <span className="flag">*</span> marks a day/night landing split that was inferred
-            rather than read from the paper page.
-          </p>
         </>
       )}
     </>

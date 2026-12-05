@@ -11,6 +11,7 @@ import {
   parseDurationDigits,
   clockWire,
   minutesToDigits,
+  newestFlownFirst,
 } from './format'
 
 // Durations cross the API as integer minutes -- one representation, so no two
@@ -186,5 +187,75 @@ describe('airMinutes', () => {
     // timeutil.BlockPair, which rolls forward -- but a negative air time is
     // never a figure to print.
     expect(airMinutes('2026-07-30T10:25:00Z', '2026-07-30T09:20:00Z')).toBeNull()
+  })
+})
+
+// The table's order (owner ask, 2026-12-05): newest first BY WHEN IT WAS
+// FLOWN, so a flight entered late appears where it belongs instead of at the
+// top. A view order only -- the server's seq order, which every cumulative
+// figure and the EASA export walk, is untouched.
+describe('newestFlownFirst', () => {
+  type R = { seq: number; date: string; off_block_utc: string | null }
+  const r = (seq: number, date: string, off: string | null = null): R => ({
+    seq, date, off_block_utc: off,
+  })
+  const order = (rows: R[]) => newestFlownFirst(rows).map((x) => x.seq)
+
+  it('puts the latest date first', () => {
+    expect(order([r(1, '2021-06-01'), r(2, '2023-04-15'), r(3, '2026-07-30')])).toEqual([3, 2, 1])
+  })
+
+  it('files a late entry under the date it was flown, not the day it was typed', () => {
+    const rows = [
+      r(1295, '2026-07-01', '2026-07-01T10:00:00Z'),
+      r(1000000, '2026-08-01', '2026-08-01T10:00:00Z'),
+      // Entered last, flown in between.
+      r(1000001, '2026-07-15', '2026-07-15T10:00:00Z'),
+    ]
+    expect(order(rows)).toEqual([1000000, 1000001, 1295])
+  })
+
+  it('orders two flights of one day by off-block time, whatever order they were entered in', () => {
+    const rows = [
+      r(1000000, '2026-08-01', '2026-08-01T14:00:00Z'),
+      r(1000001, '2026-08-01', '2026-08-01T08:00:00Z'),
+    ]
+    expect(order(rows)).toEqual([1000000, 1000001])
+  })
+
+  it('falls back to book order when date and time agree', () => {
+    const rows = [r(5, '2026-08-01', '2026-08-01T08:00:00Z'), r(6, '2026-08-01', '2026-08-01T08:00:00Z')]
+    expect(order(rows)).toEqual([6, 5])
+  })
+
+  // A missing instant must give a CONSISTENT order, not a comparator that
+  // answers differently depending on which pair it is asked about.
+  it('puts a flight with no off-block time below the timed flights of its day', () => {
+    const rows = [
+      r(5, '2026-08-01', null),
+      r(3, '2026-08-01', '2026-08-01T12:00:00Z'),
+      r(7, '2026-08-01', '2026-08-01T10:00:00Z'),
+    ]
+    expect(order(rows)).toEqual([3, 7, 5])
+  })
+
+  it('does not reorder the array it was given', () => {
+    const rows = [r(1, '2021-06-01'), r(2, '2023-04-15')]
+    newestFlownFirst(rows)
+    expect(rows.map((x) => x.seq)).toEqual([1, 2])
+  })
+
+  it('handles an empty logbook', () => {
+    expect(newestFlownFirst([])).toEqual([])
+  })
+})
+
+describe('newestFlownFirst with an unreadable instant', () => {
+  it('treats it like a missing one instead of poisoning the comparison', () => {
+    const rows = [
+      { seq: 1, date: '2026-08-01', off_block_utc: 'garbage' },
+      { seq: 2, date: '2026-08-01', off_block_utc: '2026-08-01T10:00:00Z' },
+    ]
+    expect(newestFlownFirst(rows).map((x) => x.seq)).toEqual([2, 1])
   })
 })
