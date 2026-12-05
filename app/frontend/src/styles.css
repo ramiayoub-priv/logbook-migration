@@ -636,3 +636,56 @@ dl.detail dd { margin: 0; font-variant-numeric: tabular-nums; }
 
 .tablenotes { margin: 0 0 10px; }
 .tablenotes summary { cursor: pointer; padding: 6px 0; }
+
+/* --- The compact flights table (phones) ----------------------------------- */
+
+.tablehead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tablehead p { margin: 0; }
+
+.coltoggle {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.coltoggle[aria-pressed='true'] { border-color: var(--accent); font-weight: 600; }
+
+/* Below 600px the table shows the eight columns a row is checked by -- date,
+   aircraft, route, total, PIC, instructor, landings -- and the rest wait for
+   "All columns". Hidden only here: on a wider screen every column shows and
+   the toggle itself goes away. */
+@media (max-width: 599px) {
+  .tablewrap.flights:not(.allcols) .wide { display: none; }
+  /* Compact: cells stack rather than widen, and the padding tightens, so
+     the seven columns fit a 390px phone with little or no sideways scroll. */
+  .tablewrap.flights:not(.allcols) th,
+  .tablewrap.flights:not(.allcols) td { padding: 6px 6px; }
+  .tablewrap.flights:not(.allcols) .actype,
+  .tablewrap.flights:not(.allcols) .stack { display: block; font-size: 0.74rem; }
+  /* The longest place names would set the whole column's width; past 72px a
+     name ends in an ellipsis here, and reads in full on a long press (title)
+     and under All columns. */
+  .tablewrap.flights:not(.allcols) .stack { max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+  .tablewrap.flights:not(.allcols) a.rowedit { display: block; width: fit-content; margin: 4px 0 0; padding: 4px 10px; }
+  .tablewrap.flights:not(.allcols) table { font-size: 0.8rem; }
+  .tablewrap.flights:not(.allcols) th { letter-spacing: 0; }
+  /* The header's TEXT stays the full name (screen readers, tests); the
+     short form is drawn over a zero-size original. */
+  .tablewrap.flights:not(.allcols) th[data-short] { font-size: 0; }
+  .tablewrap.flights:not(.allcols) th[data-short]::before { content: attr(data-short); font-size: 0.72rem; }
+  /* Edge to edge: the 14px of page margin either side is a column's worth. */
+  .tablecard { margin: 0 -14px; border-radius: 0; border-left: 0; border-right: 0; }
+}
+
+/* Route is the phone's From + To; anywhere From and To show, it hides. */
+.tablewrap.flights.allcols .narrow { display: none; }
+
+@media (min-width: 600px) {
+  .coltoggle { display: none; }
+  .tablewrap.flights .narrow { display: none; }
+}

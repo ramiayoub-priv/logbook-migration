@@ -101,3 +101,45 @@ describe('the flights table CSS', () => {
     expect(first).toMatch(/background:/)
   })
 })
+
+// The compact phone layout (2026-12-05). The parser above drops @media
+// context, so these read the raw text: the hiding must exist ONLY below
+// 600px, and the toggle must not appear where every column already shows.
+describe('the compact flights table', () => {
+  const raw = readFileSync(resolve(__dirname, 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const media = (query: string) =>
+    [...raw.matchAll(/@media\s*([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)]
+      .filter((m) => m[1]!.trim() === query)
+      .map((m) => m[2]!)
+      .join('\n')
+
+  it('hides the wide columns below 600px unless all columns were asked for', () => {
+    expect(media('(max-width: 599px)')).toMatch(
+      /\.tablewrap\.flights:not\(\.allcols\) \.wide\s*\{\s*display:\s*none/,
+    )
+  })
+
+  it('never hides a column anywhere else', () => {
+    const outside = raw.replace(/@media[^{]+\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '')
+    expect(outside).not.toMatch(/\.wide[^{]*\{[^}]*display:\s*none/)
+  })
+
+  it('hides the toggle from 600px up, where it would do nothing', () => {
+    expect(media('(min-width: 600px)')).toMatch(/\.coltoggle\s*\{\s*display:\s*none/)
+  })
+})
+
+describe('the Route column', () => {
+  const raw = readFileSync(resolve(__dirname, 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  it('hides from 600px up and whenever all columns are showing, so From and To never repeat', () => {
+    expect(raw).toMatch(/\.tablewrap\.flights\.allcols \.narrow\s*\{\s*display:\s*none/)
+    expect(raw).toMatch(/@media \(min-width: 600px\)\s*\{[^@]*\.tablewrap\.flights \.narrow\s*\{\s*display:\s*none/)
+  })
+})
+
+describe('the compact headers', () => {
+  const raw = readFileSync(resolve(__dirname, 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  it('swap a header for its short form only in the compact view', () => {
+    expect(raw).toMatch(/@media \(max-width: 599px\)\s*\{[^@]*:not\(\.allcols\) th\[data-short\]::before\s*\{[^}]*content:\s*attr\(data-short\)/)
+  })
+})

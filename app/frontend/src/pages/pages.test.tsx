@@ -205,6 +205,87 @@ describe('the flights table', () => {
     expect(screen.getByText(/chocks to chocks/i)).toBeInTheDocument()
   })
 
+  // Owner, 2026-12-05: instructor time was the 15th of 18 columns, and the
+  // owner went looking for two rows' instructor time, did not find it, and
+  // concluded it was missing. It now sits with the other licence figures,
+  // right after PIC.
+  it('puts the licence figures first and Instructor right after PIC', async () => {
+    renderApp()
+    const heads = (await screen.findAllByRole('columnheader')).map((h) => h.textContent)
+    // Route is the phone's From and To in one stacked cell; on a wide screen
+    // (or with all columns) it hides and From and To show instead.
+    expect(heads.slice(0, 9)).toEqual([
+      'Date', 'Aircraft', 'Route', 'From', 'To', 'Total', 'PIC', 'Instructor', 'Ldg D/N',
+    ])
+    // The block pair and the airborne pair stay together, block first.
+    const i = heads.indexOf('Off')
+    expect(heads.slice(i, i + 5)).toEqual(['Off', 'On', 'Takeoff', 'Landing', 'Air'])
+  })
+
+  // The compact phone layout (owner ask, 2026-12-05). Which columns a phone
+  // hides is decided by a class on each cell; the hiding itself is CSS, below
+  // 600px, and guarded in styles.test.ts.
+  it('marks which columns a phone hides and which only a phone shows, header and cell alike', async () => {
+    renderApp()
+    const heads = await screen.findAllByRole('columnheader')
+    const marked = (cls: string) =>
+      heads.filter((h) => h.classList.contains(cls)).map((h) => h.textContent)
+    expect(marked('wide')).toEqual([
+      'From', 'To', 'Dual', 'Night', 'Instr', 'Off', 'On', 'Takeoff', 'Landing', 'Air', 'Remarks',
+    ])
+    expect(marked('narrow')).toEqual(['Route'])
+    const cells = screen.getAllByRole('row')[1]!.querySelectorAll('td')
+    expect(cells).toHaveLength(heads.length)
+    cells.forEach((td, n) => {
+      for (const cls of ['wide', 'narrow']) {
+        expect(td.classList.contains(cls), `${heads[n]!.textContent} ${cls}`).toBe(
+          heads[n]!.classList.contains(cls),
+        )
+      }
+    })
+  })
+
+  // The two longest headers get a short form on a phone. The full name stays
+  // the header's text -- the short one is drawn by CSS -- so it is still what
+  // a screen reader and every other test read.
+  it('gives Instructor and the landings a short header for the phone', async () => {
+    renderApp()
+    const heads = await screen.findAllByRole('columnheader')
+    const short = Object.fromEntries(
+      heads.filter((h) => h.dataset.short).map((h) => [h.textContent, h.dataset.short]),
+    )
+    expect(short).toEqual({ Instructor: 'FI', 'Ldg D/N': 'Ldg' })
+  })
+
+  it('shows both ends of the route in the stacked Route cell', async () => {
+    vi.spyOn(api, 'flights').mockResolvedValue({
+      flights: [flight({ dep_place: 'Karhusaari', arr_place: 'Pellinki' })],
+      count: 1,
+    })
+    renderApp()
+    const table = await screen.findByRole('table')
+    const route = table.querySelector('tbody td.narrow')!
+    expect(route.textContent).toContain('Karhusaari')
+    expect(route.textContent).toContain('Pellinki')
+  })
+
+  it('shows every column on a phone at a tap, and back again', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    const table = await screen.findByRole('table')
+    const wrap = table.closest('.tablewrap')!
+    const toggle = screen.getByRole('button', { name: /all columns/i })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(wrap).not.toHaveClass('allcols')
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(wrap).toHaveClass('allcols')
+
+    await user.click(toggle)
+    expect(wrap).not.toHaveClass('allcols')
+  })
+
   it('says what order it is in', async () => {
     renderApp()
     expect(await screen.findByText(/newest flown first/i)).toBeInTheDocument()
